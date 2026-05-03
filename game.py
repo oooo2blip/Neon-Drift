@@ -35,6 +35,14 @@ class Game:
         self.perfect_dodge_count = 0
         self.last_perfect_dodge_time = 0
         
+        self.combo = 0
+        self.max_combo = 0
+        self.combo_timer = 0
+        self.combo_flash_timer = 0
+        self.score_multiplier = COMBO_BASE_MULTIPLIER
+        
+        self.difficulty_factor = 1.0
+        
         self._load_fonts()
         self._load_sounds()
         
@@ -97,6 +105,10 @@ class Game:
             self.player.move_right()
         elif event.key == pygame.K_p or event.key == pygame.K_ESCAPE:
             self.game_state = "paused"
+        elif event.key == pygame.K_q:
+            self.player.use_invincible_skill()
+        elif event.key == pygame.K_e:
+            self.player.use_instant_switch_skill()
 
     def _handle_gameover_input(self, event):
         if event.key == pygame.K_RETURN or event.key == pygame.K_SPACE:
@@ -114,6 +126,14 @@ class Game:
         self.perfect_dodge_count = 0
         self.last_perfect_dodge_time = 0
         
+        self.combo = 0
+        self.max_combo = 0
+        self.combo_timer = 0
+        self.combo_flash_timer = 0
+        self.score_multiplier = COMBO_BASE_MULTIPLIER
+        
+        self.difficulty_factor = 1.0
+        
         self.track_system = TrackSystem()
         self.player = Player(self.track_system)
         self.obstacle_manager = ObstacleManager(self.track_system)
@@ -126,14 +146,17 @@ class Game:
     def _update_game(self, dt):
         self.game_time += dt
         
+        self.difficulty_factor = 1.0 + self.game_time * DIFFICULTY_INCREASE_RATE
+        
         self.speed_increase_timer += dt
         if self.speed_increase_timer >= SPEED_INCREASE_INTERVAL:
-            self.current_speed = min(self.current_speed + SPEED_INCREASE_AMOUNT, MAX_SPEED)
+            speed_increase = SPEED_INCREASE_AMOUNT * (1 + self.game_time * 0.01)
+            self.current_speed = min(self.current_speed + speed_increase, MAX_SPEED)
             self.speed_increase_timer = 0
         
         self.long_survival_timer += dt
         if self.long_survival_timer >= LONG_SURVIVAL_BONUS_INTERVAL:
-            self.score += LONG_SURVIVAL_BONUS
+            self.score += int(LONG_SURVIVAL_BONUS * self.score_multiplier)
             self.long_survival_timer = 0
             self.particle_system.emit(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2, NEON_GREEN, 30)
         
@@ -145,14 +168,40 @@ class Game:
         perfect_dodges = self.obstacle_manager.check_perfect_dodges(self.player)
         if perfect_dodges > 0:
             self.perfect_dodge_count += perfect_dodges
-            self.score += PERFECT_DODGE_BONUS * perfect_dodges
+            self._increase_combo(perfect_dodges)
+            self.score += int(PERFECT_DODGE_BONUS * perfect_dodges * self.score_multiplier)
             self.last_perfect_dodge_time = self.game_time
+        
+        if self.combo > 0:
+            self.combo_timer -= dt
+            if self.combo_timer <= 0:
+                self._reset_combo()
+        
+        if self.combo_flash_timer > 0:
+            self.combo_flash_timer -= dt
         
         collision = self.obstacle_manager.check_collisions(self.player)
         if collision:
+            self._reset_combo()
             self._game_over()
         
-        self.score += int(self.current_speed * dt * 10)
+        self.score += int(self.current_speed * dt * 10 * self.score_multiplier)
+    
+    def _increase_combo(self, amount=1):
+        self.combo += amount
+        self.combo_timer = COMBO_TIMEOUT
+        self.combo_flash_timer = COMBO_FLASH_DURATION
+        
+        if self.combo > self.max_combo:
+            self.max_combo = self.combo
+        
+        multiplier_increase = (self.combo - 1) * COMBO_INCREMENT
+        self.score_multiplier = min(COMBO_BASE_MULTIPLIER + multiplier_increase, MAX_COMBO_MULTIPLIER)
+    
+    def _reset_combo(self):
+        self.combo = 0
+        self.combo_timer = 0
+        self.score_multiplier = COMBO_BASE_MULTIPLIER
 
     def _game_over(self):
         self.game_state = "game_over"
@@ -241,16 +290,123 @@ class Game:
         time_surface = self.font_small.render(time_text, True, WHITE)
         self.screen.blit(time_surface, (20, 100))
         
+        self._draw_energy_bar()
+        
+        self._draw_skill_status()
+        
         perfect_text = f"完美闪避: {self.perfect_dodge_count}"
         perfect_surface = self.font_small.render(perfect_text, True, NEON_GREEN)
         perfect_rect = perfect_surface.get_rect(topright=(SCREEN_WIDTH - 20, 20))
         self.screen.blit(perfect_surface, perfect_rect)
+        
+        if self.combo > 0:
+            self._draw_combo_display()
         
         if self.game_time >= TRACK_WARP_START_TIME:
             warning_text = "轨道扭曲中!"
             warning_surface = self.font_small.render(warning_text, True, NEON_RED)
             warning_rect = warning_surface.get_rect(topright=(SCREEN_WIDTH - 20, 60))
             self.screen.blit(warning_surface, warning_rect)
+    
+    def _draw_energy_bar(self):
+        energy_percent = self.player.get_energy_percent()
+        bar_x = ENERGY_BAR_X
+        bar_y = ENERGY_BAR_Y
+        bar_width = ENERGY_BAR_WIDTH
+        bar_height = ENERGY_BAR_HEIGHT
+        
+        bg_rect = pygame.Rect(bar_x, bar_y, bar_width, bar_height)
+        pygame.draw.rect(self.screen, (*DARK_GRAY[:3], 200), bg_rect)
+        pygame.draw.rect(self.screen, (*WHITE[:3], 100), bg_rect, 2)
+        
+        fill_width = int(bar_width * energy_percent)
+        if fill_width > 0:
+            fill_rect = pygame.Rect(bar_x + 2, bar_y + 2, fill_width - 4, bar_height - 4)
+            
+            energy_color = NEON_CYAN
+            if energy_percent < 0.3:
+                energy_color = NEON_RED
+            elif energy_percent < 0.6:
+                energy_color = NEON_YELLOW
+            
+            pygame.draw.rect(self.screen, energy_color, fill_rect)
+            
+            glow_color = (*energy_color[:3], 80)
+            glow_rect = fill_rect.inflate(4, 4)
+            pygame.draw.rect(self.screen, glow_color, glow_rect, 2)
+        
+        energy_text = f"能量: {int(self.player.get_energy())}/{MAX_ENERGY}"
+        energy_surface = self.font_small.render(energy_text, True, WHITE)
+        self.screen.blit(energy_surface, (bar_x, bar_y - 25))
+    
+    def _draw_skill_status(self):
+        bar_x = ENERGY_BAR_X
+        base_y = ENERGY_BAR_Y + ENERGY_BAR_HEIGHT + 30
+        
+        invincible_ready = self.player.is_invincible_skill_ready()
+        instant_switch_ready = self.player.is_instant_switch_skill_ready()
+        
+        invincible_cd = self.player.get_invincible_cooldown_remaining()
+        instant_cd = self.player.get_instant_switch_cooldown_remaining()
+        
+        invincible_color = NEON_CYAN if invincible_ready else (*NEON_CYAN[:3], 100)
+        instant_color = NEON_GREEN if instant_switch_ready else (*NEON_GREEN[:3], 100)
+        
+        invincible_text = f"[Q] 无敌"
+        if invincible_cd > 0:
+            invincible_text += f" ({invincible_cd:.1f}s)"
+        else:
+            invincible_text += " (就绪)"
+        
+        instant_text = f"[E] 瞬换"
+        if instant_cd > 0:
+            instant_text += f" ({instant_cd:.1f}s)"
+        else:
+            instant_text += " (就绪)"
+        
+        if self.player.instant_switch_pending:
+            instant_text = "[E] 瞬换 (按方向键确认!)"
+            instant_color = NEON_YELLOW
+        
+        invincible_surface = self.font_small.render(invincible_text, True, invincible_color)
+        instant_surface = self.font_small.render(instant_text, True, instant_color)
+        
+        self.screen.blit(invincible_surface, (bar_x, base_y))
+        self.screen.blit(instant_surface, (bar_x, base_y + 25))
+    
+    def _draw_combo_display(self):
+        combo_text = f"连击 x{self.combo}"
+        multiplier_text = f"倍率 x{self.score_multiplier:.1f}"
+        
+        flash_intensity = 1.0
+        if self.combo_flash_timer > 0:
+            flash_progress = self.combo_flash_timer / COMBO_FLASH_DURATION
+            flash_intensity = 0.5 + 0.5 * abs(math.sin(flash_progress * math.pi * 4))
+        
+        combo_color = NEON_ORANGE
+        if self.combo >= 10:
+            combo_color = NEON_PINK
+        elif self.combo >= 5:
+            combo_color = NEON_PURPLE
+        
+        alpha = int(255 * flash_intensity)
+        display_color = (*combo_color[:3], alpha)
+        
+        combo_surface = self.font_medium.render(combo_text, True, display_color)
+        multiplier_surface = self.font_small.render(multiplier_text, True, (*NEON_YELLOW[:3], alpha))
+        
+        combo_rect = combo_surface.get_rect(topright=(SCREEN_WIDTH - 20, 60))
+        multiplier_rect = multiplier_surface.get_rect(topright=(SCREEN_WIDTH - 20, 95))
+        
+        if self.combo_flash_timer > 0 and self.combo >= 3:
+            glow_size = 10 + int(flash_intensity * 10)
+            glow_rect = combo_rect.inflate(glow_size, glow_size)
+            glow_surface = pygame.Surface((glow_rect.width, glow_rect.height), pygame.SRCALPHA)
+            pygame.draw.rect(glow_surface, (*combo_color[:3], 50), glow_surface.get_rect(), border_radius=10)
+            self.screen.blit(glow_surface, glow_rect.topleft)
+        
+        self.screen.blit(combo_surface, combo_rect)
+        self.screen.blit(multiplier_surface, multiplier_rect)
 
     def _draw_pause_overlay(self):
         overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
@@ -297,14 +453,24 @@ class Game:
         high_score_rect = high_score_surface.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 70))
         self.screen.blit(high_score_surface, high_score_rect)
         
+        max_combo_text = f"最大连击: {self.max_combo}"
+        max_combo_color = NEON_ORANGE
+        if self.max_combo >= 10:
+            max_combo_color = NEON_PINK
+        elif self.max_combo >= 5:
+            max_combo_color = NEON_PURPLE
+        max_combo_surface = self.font_small.render(max_combo_text, True, max_combo_color)
+        max_combo_rect = max_combo_surface.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 100))
+        self.screen.blit(max_combo_surface, max_combo_rect)
+        
         perfect_text = f"完美闪避: {self.perfect_dodge_count}次"
         perfect_surface = self.font_small.render(perfect_text, True, NEON_GREEN)
-        perfect_rect = perfect_surface.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 100))
+        perfect_rect = perfect_surface.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 130))
         self.screen.blit(perfect_surface, perfect_rect)
         
         time_text = f"存活时间: {int(self.game_time)}秒"
         time_surface = self.font_small.render(time_text, True, WHITE)
-        time_rect = time_surface.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 130))
+        time_rect = time_surface.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 160))
         self.screen.blit(time_surface, time_rect)
         
         restart_text = "按 ENTER 重新开始 | ESC 返回菜单"
@@ -330,16 +496,27 @@ class Game:
             "  ← / A - 向左切换轨道",
             "  → / D - 向右切换轨道",
             "  P / ESC - 暂停游戏",
+            "  Q - 无敌技能 (消耗30能量, 冷却5秒)",
+            "  E - 瞬间换轨 (消耗20能量, 冷却3秒)",
             "",
             "游戏机制:",
             f"  切换轨道有 {DRIFT_DELAY_MIN}-{DRIFT_DELAY_MAX} 秒延迟",
             f"  {TRACK_WARP_START_TIME}秒后轨道开始扭曲",
             "  游戏时间越长，速度越快",
+            "  能量随时间自动恢复",
+            "",
+            "障碍类型:",
+            "  红色 - 普通障碍",
+            "  橙色 - 移动障碍 (左右漂移)",
+            "  黄色 - 轨道封锁 (阻挡某一轨道)",
+            "  青色 - 闪烁障碍 (周期性出现/消失)",
             "",
             "得分规则:",
             f"  存活时间越长分数越高",
             f"  完美闪避 +{PERFECT_DODGE_BONUS}分",
-            f"  每存活{LONG_SURVIVAL_BONUS_INTERVAL}秒 +{LONG_SURVIVAL_BONUS}分"
+            f"  每存活{LONG_SURVIVAL_BONUS_INTERVAL}秒 +{LONG_SURVIVAL_BONUS}分",
+            "  连续闪避可获得连击, 提高得分倍率",
+            f"  最高连击倍率: {MAX_COMBO_MULTIPLIER}x"
         ]
         
         y_start = 160

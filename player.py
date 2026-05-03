@@ -26,17 +26,56 @@ class Player:
         self.is_invincible = False
         self.invincible_timer = 0
         
+        self.energy = MAX_ENERGY
+        self.skill_invincible_cooldown = 0
+        self.skill_instant_switch_cooldown = 0
+        self.instant_switch_pending = False
+        
         self.particle_system = ParticleSystem()
         self.color = PLAYER_COLOR
         self.glow_intensity = 1.0
 
     def move_left(self):
-        if not self.is_drifting and self.target_track > 0:
+        if self.instant_switch_pending:
+            if self.target_track > 0:
+                self._instant_switch(self.target_track - 1)
+        elif not self.is_drifting and self.target_track > 0:
             self._start_drift(self.target_track - 1)
 
     def move_right(self):
-        if not self.is_drifting and self.target_track < NUM_TRACKS - 1:
+        if self.instant_switch_pending:
+            if self.target_track < NUM_TRACKS - 1:
+                self._instant_switch(self.target_track + 1)
+        elif not self.is_drifting and self.target_track < NUM_TRACKS - 1:
             self._start_drift(self.target_track + 1)
+    
+    def use_invincible_skill(self):
+        if self.energy >= SKILL_INVINCIBLE_COST and self.skill_invincible_cooldown <= 0:
+            self.energy -= SKILL_INVINCIBLE_COST
+            self.skill_invincible_cooldown = SKILL_INVINCIBLE_COOLDOWN
+            self.activate_invincibility(SKILL_INVINCIBLE_DURATION)
+            self.particle_system.emit(self.x, self.y, NEON_CYAN, 30)
+            return True
+        return False
+    
+    def use_instant_switch_skill(self):
+        if self.energy >= SKILL_INSTANT_SWITCH_COST and self.skill_instant_switch_cooldown <= 0:
+            self.energy -= SKILL_INSTANT_SWITCH_COST
+            self.skill_instant_switch_cooldown = SKILL_INSTANT_SWITCH_COOLDOWN
+            self.instant_switch_pending = True
+            self.particle_system.emit(self.x, self.y, NEON_GREEN, 20)
+            return True
+        return False
+    
+    def _instant_switch(self, target_track):
+        self.target_track = target_track
+        self.current_track = target_track
+        self.x = self.track_system.get_track_center(target_track)
+        self.instant_switch_pending = False
+        self.particle_system.emit_with_direction(
+            self.x, self.y, NEON_GREEN,
+            pygame.Vector2(0, 0)
+        )
 
     def _start_drift(self, target_track):
         self.is_drifting = True
@@ -79,6 +118,15 @@ class Player:
             if self.invincible_timer <= 0:
                 self.is_invincible = False
                 self.glow_intensity = 1.0
+        
+        if self.energy < MAX_ENERGY:
+            self.energy = min(self.energy + ENERGY_REGEN_RATE * dt, MAX_ENERGY)
+        
+        if self.skill_invincible_cooldown > 0:
+            self.skill_invincible_cooldown -= dt
+        
+        if self.skill_instant_switch_cooldown > 0:
+            self.skill_instant_switch_cooldown -= dt
         
         self.particle_system.update(dt)
 
@@ -169,6 +217,24 @@ class Player:
 
     def get_perfect_dodge_count(self):
         return self.perfect_dodge_count
+    
+    def get_energy(self):
+        return self.energy
+    
+    def get_energy_percent(self):
+        return self.energy / MAX_ENERGY
+    
+    def is_invincible_skill_ready(self):
+        return self.energy >= SKILL_INVINCIBLE_COST and self.skill_invincible_cooldown <= 0
+    
+    def is_instant_switch_skill_ready(self):
+        return self.energy >= SKILL_INSTANT_SWITCH_COST and self.skill_instant_switch_cooldown <= 0
+    
+    def get_invincible_cooldown_remaining(self):
+        return max(0, self.skill_invincible_cooldown)
+    
+    def get_instant_switch_cooldown_remaining(self):
+        return max(0, self.skill_instant_switch_cooldown)
 
     def reset(self):
         self.current_track = NUM_TRACKS // 2
@@ -181,4 +247,10 @@ class Player:
         self.perfect_dodge_cooldown = 0
         self.is_invincible = False
         self.invincible_timer = 0
+        
+        self.energy = MAX_ENERGY
+        self.skill_invincible_cooldown = 0
+        self.skill_instant_switch_cooldown = 0
+        self.instant_switch_pending = False
+        
         self.particle_system = ParticleSystem()
