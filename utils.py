@@ -67,6 +67,7 @@ class Particle:
         self.lifetime = lifetime
         self.max_lifetime = lifetime
         self.size = PARTICLE_SIZE
+        self.alpha = 255
         self.velocity = velocity or Vector2(
             random.uniform(-PARTICLE_SPEED, PARTICLE_SPEED),
             random.uniform(-PARTICLE_SPEED, PARTICLE_SPEED)
