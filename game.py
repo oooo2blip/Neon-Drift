@@ -50,14 +50,39 @@ class Game:
         self.menu_items = ["开始游戏", "游戏说明", "退出游戏"]
 
     def _load_fonts(self):
-        try:
-            self.font_large = pygame.font.SysFont("Arial", FONT_SIZE_LARGE, bold=True)
-            self.font_medium = pygame.font.SysFont("Arial", FONT_SIZE_MEDIUM, bold=True)
-            self.font_small = pygame.font.SysFont("Arial", FONT_SIZE_SMALL)
-        except:
-            self.font_large = pygame.font.Font(None, FONT_SIZE_LARGE)
-            self.font_medium = pygame.font.Font(None, FONT_SIZE_MEDIUM)
-            self.font_small = pygame.font.Font(None, FONT_SIZE_SMALL)
+        chinese_fonts = [
+            "Microsoft YaHei",
+            "SimHei",
+            "SimSun",
+            "KaiTi",
+            "FangSong",
+            "NSimSun",
+            "MingLiU",
+            "PMingLiU"
+        ]
+        
+        font_loaded = False
+        for font_name in chinese_fonts:
+            try:
+                test_font = pygame.font.SysFont(font_name, 24)
+                if test_font:
+                    self.font_large = pygame.font.SysFont(font_name, FONT_SIZE_LARGE, bold=True)
+                    self.font_medium = pygame.font.SysFont(font_name, FONT_SIZE_MEDIUM, bold=True)
+                    self.font_small = pygame.font.SysFont(font_name, FONT_SIZE_SMALL)
+                    font_loaded = True
+                    break
+            except:
+                continue
+        
+        if not font_loaded:
+            try:
+                self.font_large = pygame.font.SysFont("Arial", FONT_SIZE_LARGE, bold=True)
+                self.font_medium = pygame.font.SysFont("Arial", FONT_SIZE_MEDIUM, bold=True)
+                self.font_small = pygame.font.SysFont("Arial", FONT_SIZE_SMALL)
+            except:
+                self.font_large = pygame.font.Font(None, FONT_SIZE_LARGE)
+                self.font_medium = pygame.font.Font(None, FONT_SIZE_MEDIUM)
+                self.font_small = pygame.font.Font(None, FONT_SIZE_SMALL)
 
     def _load_sounds(self):
         try:
